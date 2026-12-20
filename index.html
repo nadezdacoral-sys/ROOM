@@ -1,0 +1,1475 @@
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#171210">
+<title>Спальня «Золотой час» — интерактивный 3D-макет</title>
+
+<!-- Three.js и OrbitControls одной версии (0.160.0), подключение через importmap -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<style>
+  /* ============ ПАЛИТРА: беж, золото, белый, светло-коричневый ============ */
+  :root{
+    --bg:#171210;
+    --surface:rgba(30,22,14,.78);
+    --surface-2:rgba(42,31,19,.85);
+    --line:rgba(216,171,85,.28);
+    --line-soft:rgba(216,171,85,.14);
+    --gold:#d8ab55;
+    --gold-2:#f0cf8a;
+    --amber:#c9962e;
+    --cream:#f4ead7;
+    --muted:#bda98a;
+    --ok:#a8c46f;
+    --danger:#e2694f;
+    --shadow:0 18px 50px rgba(8,4,0,.55);
+    --serif:Georgia,'Times New Roman',serif;
+    --sans:system-ui,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;overflow:hidden;background:var(--bg)}
+  body{font-family:var(--sans);color:var(--cream);-webkit-font-smoothing:antialiased;user-select:none}
+  #app{position:fixed;inset:0;z-index:0}
+  #app canvas{display:block;touch-action:none;cursor:grab}
+
+  /* Плёночное зерно и виньетка поверх рендера */
+  #vignette{position:fixed;inset:0;z-index:2;pointer-events:none;
+    background:radial-gradient(ellipse at 50% 42%,transparent 52%,rgba(10,6,2,.42) 100%)}
+  #grain{position:fixed;inset:0;z-index:3;pointer-events:none;opacity:.05;mix-blend-mode:overlay;
+    background-image:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2"/><feColorMatrix type="saturate" values="0"/></filter><rect width="160" height="160" filter="url(%23n)" opacity="0.6"/></svg>');
+    background-size:160px 160px}
+
+  /* ============ ВЕРХНЯЯ ПАНЕЛЬ ============ */
+  #hud{position:fixed;top:0;left:0;right:0;z-index:20;display:flex;align-items:flex-start;
+    justify-content:space-between;gap:12px;padding:14px 18px;pointer-events:none}
+  #hud .brand{opacity:0;transform:translateY(-10px);transition:all .8s cubic-bezier(.2,.8,.2,1) .15s}
+  body.ready #hud .brand{opacity:1;transform:none}
+  .eyebrow{font-size:10px;font-weight:700;letter-spacing:3px;color:var(--gold);text-transform:uppercase}
+  h1{font-family:var(--serif);font-style:italic;font-weight:600;font-size:27px;line-height:1.1;
+    color:var(--cream);text-shadow:0 2px 18px rgba(0,0,0,.6);margin-top:3px}
+  h1 em{color:var(--gold-2);font-style:italic}
+  .hud-right{display:flex;gap:8px;align-items:center;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end;
+    opacity:0;transform:translateY(-10px);transition:all .8s cubic-bezier(.2,.8,.2,1) .3s}
+  body.ready .hud-right{opacity:1;transform:none}
+  .chip{display:inline-flex;align-items:center;gap:7px;background:var(--surface);border:1px solid var(--line);
+    border-radius:999px;padding:8px 13px;font-size:12px;font-weight:600;color:var(--cream);
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:var(--shadow)}
+  button.chip{cursor:pointer;transition:transform .15s,border-color .2s,background .2s;font-family:var(--sans)}
+  button.chip:hover{transform:translateY(-1px);border-color:var(--gold);background:var(--surface-2)}
+  button.chip:active{transform:scale(.96)}
+  button.chip:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+  #statusPill .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);
+    box-shadow:0 0 10px 2px rgba(168,196,111,.7);transition:all .3s}
+  #statusPill.off .dot{background:#8a7a60;box-shadow:none}
+
+  /* ============ ПОДСКАЗКА ПО УПРАВЛЕНИЮ (на русском) ============ */
+  #hints{position:fixed;left:18px;bottom:18px;z-index:15;pointer-events:none;max-width:305px;
+    background:var(--surface);border:1px solid var(--line-soft);border-radius:16px;padding:12px 14px;
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:var(--shadow);
+    opacity:0;transform:translateY(14px);transition:all .8s cubic-bezier(.2,.8,.2,1) .55s}
+  body.ready #hints{opacity:1;transform:none}
+  #hints h2{font-size:10px;letter-spacing:2.5px;text-transform:uppercase;color:var(--gold);margin-bottom:8px}
+  #hints .row{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--muted);margin-top:5px;line-height:1.35}
+  #hints .row b{color:var(--cream);font-weight:600}
+  kbd{font-family:var(--sans);font-size:10px;font-weight:700;color:var(--gold-2);white-space:nowrap;
+    background:rgba(216,171,85,.1);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:2px 7px}
+
+  /* ============ ПУЛЬТ СЦЕНЫ (постоянно видимая панель инструментов) ============ */
+  #panel{position:fixed;right:16px;top:88px;bottom:16px;width:288px;z-index:15;overflow-y:auto;
+    overscroll-behavior:contain;background:var(--surface);border:1px solid var(--line-soft);border-radius:20px;
+    padding:16px 16px 14px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:var(--shadow);
+    opacity:0;transform:translateX(18px);transition:all .8s cubic-bezier(.2,.8,.2,1) .45s;
+    scrollbar-width:thin;scrollbar-color:var(--gold) rgba(216,171,85,.08)}
+  body.ready #panel{opacity:1;transform:none}
+  /* Скроллбар в стиле палитры комнаты */
+  #panel::-webkit-scrollbar{width:8px}
+  #panel::-webkit-scrollbar-track{background:rgba(216,171,85,.07);border-radius:8px}
+  #panel::-webkit-scrollbar-thumb{background:linear-gradient(180deg,var(--gold-2),var(--amber));border-radius:8px}
+  #panel::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#ffe3a6,var(--gold))}
+  #panel h2{font-family:var(--serif);font-style:italic;font-size:19px;color:var(--gold-2);font-weight:600}
+  #panel .sub{font-size:10.5px;color:var(--muted);margin:3px 0 4px;line-height:1.4}
+  .group{margin-top:13px;padding-top:11px;border-top:1px solid transparent;
+    border-image:linear-gradient(90deg,var(--line),transparent) 1}
+  .group h3{font-size:9.5px;font-weight:800;letter-spacing:2.2px;text-transform:uppercase;color:var(--gold);opacity:.9;margin-bottom:9px}
+  .ctl{margin-bottom:11px}
+  .ctl .lab{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;font-weight:600;color:var(--cream);margin-bottom:6px}
+  .ctl output{font-size:11px;font-weight:700;color:var(--gold-2)}
+  .switchrow{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;color:var(--cream);margin-bottom:11px}
+  .switch{position:relative;width:36px;height:20px;flex:none}
+  .switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:2}
+  .switch i{position:absolute;inset:0;border-radius:999px;background:rgba(120,96,60,.35);border:1px solid var(--line);transition:.25s}
+  .switch i::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;
+    background:var(--muted);transition:.25s cubic-bezier(.2,.8,.2,1)}
+  .switch input:checked + i{background:linear-gradient(90deg,var(--amber),var(--gold));border-color:var(--gold-2)}
+  .switch input:checked + i::after{left:18px;background:#fff6e4;box-shadow:0 0 8px rgba(255,230,170,.9)}
+  .switch input:focus-visible + i{outline:2px solid var(--gold);outline-offset:2px}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:5px;border-radius:5px;outline:none;
+    background:linear-gradient(90deg,rgba(216,171,85,.22),rgba(216,171,85,.55));cursor:pointer}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,var(--gold-2),var(--amber));border:2px solid #2a1e10;
+    box-shadow:0 0 10px rgba(216,171,85,.65);transition:transform .15s}
+  input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.2)}
+  input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--gold);
+    border:2px solid #2a1e10;box-shadow:0 0 10px rgba(216,171,85,.65)}
+  input[type=range]::-moz-range-track{height:5px;border-radius:5px;background:linear-gradient(90deg,rgba(216,171,85,.22),rgba(216,171,85,.55))}
+  input[type=range]:focus-visible{outline:2px solid var(--gold);outline-offset:4px}
+  select{width:100%;background:var(--surface-2);color:var(--cream);border:1px solid var(--line);border-radius:10px;
+    padding:7px 9px;font-size:12px;font-family:var(--sans);font-weight:600;cursor:pointer}
+  select:focus-visible{outline:2px solid var(--gold)}
+  .accentrow{display:flex;align-items:center;gap:9px}
+  input[type=color]{width:38px;height:28px;border:1px solid var(--line);border-radius:9px;background:none;padding:2px;cursor:pointer;flex:none}
+  input[type=color]::-webkit-color-swatch-wrapper{padding:1px}
+  input[type=color]::-webkit-color-swatch{border:none;border-radius:6px}
+  .swatches{display:flex;gap:6px;flex-wrap:wrap}
+  .swatch{width:22px;height:22px;border-radius:50%;border:2px solid transparent;cursor:pointer;transition:.15s;flex:none}
+  .swatch:hover{transform:scale(1.15)}
+  .swatch.active{border-color:var(--cream);box-shadow:0 0 8px rgba(255,240,210,.5)}
+  .btnrow{display:flex;gap:8px;margin-top:14px}
+  .btn{flex:1;border:none;border-radius:12px;padding:10px 8px;font-size:12px;font-weight:700;font-family:var(--sans);
+    cursor:pointer;transition:transform .15s,box-shadow .2s;color:#2a1c0c;
+    background:linear-gradient(135deg,var(--gold-2),var(--amber));box-shadow:0 6px 18px rgba(201,150,46,.35)}
+  .btn:hover{transform:translateY(-1px);box-shadow:0 10px 24px rgba(201,150,46,.5)}
+  .btn:active{transform:scale(.97)}
+  .btn.ghost{background:rgba(216,171,85,.1);color:var(--gold-2);border:1px solid var(--line);box-shadow:none}
+  .btn.ghost:hover{background:rgba(216,171,85,.2)}
+  .btn:focus-visible{outline:2px solid var(--cream);outline-offset:2px}
+
+  /* Всплывающая подсказка у курсора, тост, загрузчик */
+  #tooltip{position:fixed;z-index:40;pointer-events:none;display:none;background:var(--surface-2);
+    border:1px solid var(--gold);border-radius:10px;padding:6px 11px;font-size:12px;font-weight:600;color:var(--gold-2);
+    box-shadow:var(--shadow);white-space:nowrap;backdrop-filter:blur(8px)}
+  #toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,16px);z-index:45;opacity:0;
+    background:var(--surface-2);border:1px solid var(--line);border-radius:999px;padding:10px 18px;
+    font-size:13px;font-weight:600;color:var(--cream);box-shadow:var(--shadow);pointer-events:none;
+    transition:all .35s cubic-bezier(.2,.8,.2,1);backdrop-filter:blur(10px);max-width:88vw;text-align:center}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  #loader{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:16px;background:radial-gradient(circle at 50% 42%,#261b10,#120d08 75%);transition:opacity .7s,visibility .7s}
+  #loader.done{opacity:0;visibility:hidden}
+  #loader .ring{width:62px;height:62px;border-radius:50%;border:3px solid rgba(216,171,85,.15);
+    border-top-color:var(--gold);animation:spin 1s linear infinite}
+  #loader .bird{font-size:30px;animation:bob 1.6s ease-in-out infinite;margin-top:-46px}
+  #loader .t{font-family:var(--serif);font-style:italic;font-size:21px;color:var(--cream);margin-top:14px}
+  #loader .s{font-size:11.5px;color:var(--muted);letter-spacing:.5px;text-align:center;padding:0 24px;line-height:1.5}
+  #loader .reload{display:none;margin-top:6px}
+  #loader.error .ring,#loader.error .bird{display:none}
+  #loader.error .reload{display:inline-block}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+
+  /* ============ МОБИЛЬНАЯ РАСКЛАДКА ============ */
+  @media (max-width:860px){
+    h1{font-size:19px}
+    .eyebrow{font-size:8.5px;letter-spacing:2px}
+    #hud{padding:10px 12px}
+    .chip{padding:7px 10px;font-size:11px}
+    #hints{left:10px;top:66px;bottom:auto;max-width:238px;padding:9px 11px}
+    #hints .row{font-size:10px;margin-top:4px}
+    #hints h2{font-size:9px;margin-bottom:5px}
+    kbd{font-size:9px;padding:1px 5px}
+    #panel{left:10px;right:10px;top:auto;bottom:calc(10px + env(safe-area-inset-bottom));width:auto;
+      max-height:35vh;padding:12px 14px;border-radius:18px}
+    #panel h2{font-size:16px}
+    .group{margin-top:9px;padding-top:8px}
+    #toast{bottom:auto;top:64px}
+  }
+  @media (max-width:560px){
+    .chip .lbl{display:none}
+    #statusPill{padding:7px 10px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    #loader .ring,#loader .bird{animation:none}
+    .brand,.hud-right,#hints,#panel{transition:none}
+  }
+</style>
+</head>
+<body>
+
+<div id="app"></div>
+<div id="vignette"></div>
+<div id="grain"></div>
+
+<!-- Верхняя панель: название, статус люстры, звук, скриншот -->
+<header id="hud">
+  <div class="brand">
+    <div class="eyebrow">Интерактивный 3D-макет · Three.js</div>
+    <h1>Спальня <em>«Золотой час»</em></h1>
+  </div>
+  <div class="hud-right">
+    <span class="chip" id="statusPill"><span class="dot"></span><span id="statusText">Люстра горит</span></span>
+    <button class="chip" id="btnSound" aria-pressed="true" title="Выключить звук"><span id="soundIcon">🔊</span><span class="lbl">Звук</span></button>
+    <button class="chip" id="btnShot" title="Сохранить скриншот PNG"><span>📸</span><span class="lbl">PNG</span></button>
+  </div>
+</header>
+
+<!-- Подсказка по управлению на русском языке -->
+<aside id="hints" aria-label="Подсказка по управлению">
+  <h2>Управление</h2>
+  <div id="hintRows">
+    <div class="row"><kbd>ЛКМ + движение</kbd><span>Вращение камеры вокруг комнаты</span></div>
+    <div class="row"><kbd>Колесо</kbd><span>Приближение / отдаление</span></div>
+    <div class="row"><kbd>ПКМ</kbd><span>Панорама (сдвиг кадра)</span></div>
+    <div class="row"><kbd>Клик по люстре 🐦</kbd><span><b>Включить / выключить свет</b></span></div>
+    <div class="row"><kbd>L</kbd><span>свет</span><kbd>R</kbd><span>камера</span><kbd>A</kbd><span>автооблёт</span></div>
+  </div>
+</aside>
+
+<!-- Пульт сцены: все инструменты видны постоянно и работают вживую -->
+<aside id="panel" aria-label="Пульт сцены">
+  <h2>Пульт сцены</h2>
+  <div class="sub">Открытый макет: пол и две стены. Все предметы собраны из геометрии Three.js.</div>
+
+  <div class="group">
+    <h3>Свет</h3>
+    <div class="switchrow"><span>Люстра с птичками</span>
+      <label class="switch"><input type="checkbox" id="swLamp" checked><i></i></label></div>
+    <div class="ctl"><div class="lab"><span>Яркость люстры</span><output id="outBrightness">×1.00</output></div>
+      <input type="range" id="rBrightness" min="0.2" max="1.8" step="0.01" value="1"></div>
+    <div class="ctl"><div class="lab"><span>Тепло света</span><output id="outWarmth">Тёплый</output></div>
+      <input type="range" id="rWarmth" min="0" max="1" step="0.01" value="0.25"></div>
+  </div>
+
+  <div class="group">
+    <h3>Атмосфера</h3>
+    <div class="ctl"><div class="lab"><span>Время суток ☀️ → 🌆</span><output id="outTime">Золотой час</output></div>
+      <input type="range" id="rTime" min="0" max="1" step="0.01" value="0.35"></div>
+    <div class="switchrow"><span>Пылинки в лучах</span>
+      <label class="switch"><input type="checkbox" id="swDust" checked><i></i></label></div>
+    <div class="switchrow"><span>Объёмные лучи</span>
+      <label class="switch"><input type="checkbox" id="swRays" checked><i></i></label></div>
+  </div>
+
+  <div class="group">
+    <h3>Камера и качество</h3>
+    <div class="switchrow"><span>Медленный автооблёт</span>
+      <label class="switch"><input type="checkbox" id="swAuto" checked><i></i></label></div>
+    <div class="ctl"><div class="lab"><span>Качество рендера</span></div>
+      <select id="selQuality">
+        <option value="high" selected>Высокое ✨ (bloom, зеркало)</option>
+        <option value="fast">Быстрое ⚡ (для слабых устройств)</option>
+      </select></div>
+  </div>
+
+  <div class="group">
+    <h3>Акцентный текстиль</h3>
+    <div class="accentrow">
+      <input type="color" id="cAccent" value="#c9962e" title="Цвет пледа, подушек и декора">
+      <div class="swatches">
+        <button class="swatch active" data-c="#c9962e" style="background:#c9962e" title="Золото"></button>
+        <button class="swatch" data-c="#b3572f" style="background:#b3572f" title="Терракота"></button>
+        <button class="swatch" data-c="#7d8a5c" style="background:#7d8a5c" title="Шалфей"></button>
+        <button class="swatch" data-c="#7a4a2e" style="background:#7a4a2e" title="Какао"></button>
+        <button class="swatch" data-c="#c96a6a" style="background:#c96a6a" title="Пыльная роза"></button>
+        <button class="swatch" data-c="#e8dcc4" style="background:#e8dcc4" title="Крем"></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="btnrow">
+    <button class="btn ghost" id="btnReset">↺ Камера</button>
+    <button class="btn" id="btnRandom">✨ Случайный уют</button>
+  </div>
+</aside>
+
+<div id="tooltip">🐦 Клик — выключить свет</div>
+<div id="toast"></div>
+
+<div id="loader">
+  <div class="ring"></div>
+  <div class="bird">🐦</div>
+  <div class="t" id="loaderText">Собираем комнату…</div>
+  <div class="s" id="loaderSub">Three.js · без внешних моделей и текстур · всё создаётся кодом</div>
+  <button class="btn reload" onclick="location.reload()">Обновить страницу</button>
+</div>
+<noscript><div style="position:fixed;inset:0;z-index:99;background:#171210;color:#f4ead7;display:flex;align-items:center;justify-content:center;font-family:sans-serif">Для 3D-комнаты нужен включённый JavaScript.</div></noscript>
+
+<!-- Сторож загрузки: если CDN не ответил, показываем понятную ошибку -->
+<script>
+  window.__roomReady = false;
+  setTimeout(function(){
+    if(!window.__roomReady){
+      var l = document.getElementById('loader');
+      if(l && !l.classList.contains('done')){
+        l.classList.add('error');
+        document.getElementById('loaderText').textContent = 'Не удалось загрузить Three.js с CDN';
+        document.getElementById('loaderSub').textContent = 'Проверьте подключение к интернету и обновите страницу.';
+      }
+    }
+  }, 15000);
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+/* ================================================================
+   СЦЕНА: современная спальня в бежево-золотых тонах.
+   Комната — открытый макет: пол + задняя стена (z = -2.7)
+   и левая стена (x = -3.3). Спереди и справа — открыто.
+   Все размеры в метрах, пол на уровне y = 0.
+   ================================================================ */
+
+const $ = id => document.getElementById(id);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isCoarse = matchMedia('(pointer: coarse)').matches;
+
+// Единый источник состояния сцены
+const state = {
+  lampOn: true, brightness: 1, timeOfDay: 0.35, warmth: 0.25,
+  accent: '#c9962e', dust: true, rays: true, auto: !reduced,
+  quality: 'high', sound: true
+};
+
+try { init(); } catch (err) {
+  console.error(err);
+  window.__roomReady = true;
+  const l = $('loader');
+  l.classList.add('error');
+  $('loaderText').textContent = 'Не удалось запустить 3D-сцену';
+  $('loaderSub').textContent = 'Похоже, WebGL недоступен в этом браузере. Попробуйте другой браузер или устройство.';
+}
+
+function init(){
+
+/* ---------------- Рендерер, камера, OrbitControls ---------------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const DPR = () => state.quality === 'high' ? Math.min(devicePixelRatio || 1, isCoarse ? 1.6 : 2) : 1;
+renderer.setPixelRatio(DPR());
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+$('app').appendChild(renderer.domElement);
+const canvas = renderer.domElement;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1b1410);
+scene.fog = new THREE.Fog(0x241a12, 20, 52);
+
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 120);
+
+// Процедурное окружение для бликов на золоте, зеркале и стекле (без внешних файлов)
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envScene = new RoomEnvironment(renderer);
+scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+pmrem.dispose();
+if (envScene.dispose) envScene.dispose();
+
+// Камера стартует так, чтобы вся комната была хорошо видна (подбираем дистанцию под экран)
+const VIEW_DIR = new THREE.Vector3(0.58, 0.42, 0.70).normalize();
+const VIEW_TARGET = new THREE.Vector3(0, 1.0, 0);
+function defaultView(){
+  const a = camera.aspect;
+  const d = a < 0.75 ? 18.5 : a < 1.05 ? 15.2 : 12.6;
+  return VIEW_TARGET.clone().addScaledVector(VIEW_DIR, d);
+}
+camera.position.copy(defaultView().multiplyScalar(reduced ? 1 : 1.4).add(new THREE.Vector3(0, reduced ? 0 : 2, 0)));
+
+const controls = new OrbitControls(camera, canvas);
+controls.target.copy(VIEW_TARGET);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.rotateSpeed = 0.75;
+controls.panSpeed = 0.8;
+controls.zoomSpeed = 0.9;
+controls.minDistance = 3.2;
+controls.maxDistance = 23;
+controls.minPolarAngle = 0.1;
+controls.maxPolarAngle = 1.53;
+controls.autoRotateSpeed = 0.5;
+
+/* ---------------- Процедурные текстуры (canvas, не внешние файлы) ---------------- */
+function canvasTex(w, h, draw){
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+// Мягкое светящееся пятно — для ламп, свечей, пылинок
+const softTex = canvasTex(128, 128, g => {
+  const r = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+  r.addColorStop(0, 'rgba(255,255,255,1)');
+  r.addColorStop(0.35, 'rgba(255,255,255,.45)');
+  r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+});
+// Контактная тень под мебелью (запечённое «мягкое затенение»)
+const contactTex = canvasTex(128, 128, g => {
+  const r = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+  r.addColorStop(0, 'rgba(18,11,5,.55)');
+  r.addColorStop(0.6, 'rgba(18,11,5,.25)');
+  r.addColorStop(1, 'rgba(18,11,5,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+});
+// Градиент для объёмного луча из окна: ярко у окна, тает к полу, мягкие края
+const shaftTex = canvasTex(128, 256, g => {
+  let v = g.createLinearGradient(0, 0, 0, 256);
+  v.addColorStop(0, 'rgba(255,255,255,.95)');
+  v.addColorStop(0.55, 'rgba(255,255,255,.4)');
+  v.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = v; g.fillRect(0, 0, 128, 256);
+  g.globalCompositeOperation = 'destination-in';
+  const h = g.createLinearGradient(0, 0, 128, 0);
+  h.addColorStop(0, 'rgba(0,0,0,0)'); h.addColorStop(0.25, 'rgba(0,0,0,1)');
+  h.addColorStop(0.75, 'rgba(0,0,0,1)'); h.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = h; g.fillRect(0, 0, 128, 256);
+});
+// Градиент конуса света под люстрой
+const coneTex = canvasTex(64, 128, g => {
+  const v = g.createLinearGradient(0, 0, 0, 128);
+  v.addColorStop(0, 'rgba(255,255,255,.25)');
+  v.addColorStop(0.35, 'rgba(255,255,255,.7)');
+  v.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = v; g.fillRect(0, 0, 64, 128);
+});
+// Небо за окном — перерисовывается при смене времени суток
+const skyCanvas = document.createElement('canvas');
+skyCanvas.width = 256; skyCanvas.height = 256;
+const skyCtx = skyCanvas.getContext('2d');
+const skyTex = new THREE.CanvasTexture(skyCanvas);
+skyTex.colorSpace = THREE.SRGBColorSpace;
+const _ca = new THREE.Color(), _cb = new THREE.Color();
+function lerpCss(a, b, t){ return _ca.set(a).lerp(_cb.set(b), t).getStyle(); }
+function drawSky(t){
+  const grad = skyCtx.createLinearGradient(0, 0, 0, 256);
+  [[0,'#fdf3da','#33283e'],[0.42,'#f7cf8a','#6b4048'],[0.72,'#eda964','#c76b40'],[1,'#e0925a','#e8944f']]
+    .forEach(([p,a,b]) => grad.addColorStop(p, lerpCss(a,b,t)));
+  skyCtx.fillStyle = grad; skyCtx.fillRect(0, 0, 256, 256);
+  const rg = skyCtx.createRadialGradient(129, 171, 8, 129, 171, 150);
+  rg.addColorStop(0, `rgba(255,232,170,${0.65 - 0.25*t})`);
+  rg.addColorStop(1, 'rgba(255,232,170,0)');
+  skyCtx.fillStyle = rg; skyCtx.fillRect(0, 0, 256, 256);
+  skyTex.needsUpdate = true;
+}
+// Экран ноутбука: тёплый мини-дашборд «Golden hour»
+const screenTex = canvasTex(256, 160, g => {
+  const bg = g.createLinearGradient(0, 0, 256, 160);
+  bg.addColorStop(0, '#f8ecd4'); bg.addColorStop(1, '#eccf96');
+  g.fillStyle = bg; g.fillRect(0, 0, 256, 160);
+  g.fillStyle = '#3a2f22'; g.fillRect(0, 0, 256, 22);
+  ['#d8ab55','#f4ead7','#b3572f'].forEach((c,i)=>{ g.fillStyle=c; g.beginPath(); g.arc(12+i*14,11,4,0,7); g.fill(); });
+  g.strokeStyle = '#c9962e'; g.lineWidth = 11; g.beginPath(); g.arc(66, 92, 33, -0.5, 4.4); g.stroke();
+  g.strokeStyle = 'rgba(58,47,34,.25)'; g.lineWidth = 11; g.beginPath(); g.arc(66, 92, 33, 4.4, 5.78); g.stroke();
+  const bars = [[92,'#c9962e'],[68,'#b98d5f'],[46,'#8a6f4d']];
+  bars.forEach(([w,c],i)=>{ g.fillStyle=c; g.beginPath(); g.roundRect(128, 52+i*26, w, 13, 6); g.fill(); });
+  g.fillStyle = '#6b5844'; g.font = '600 12px system-ui,sans-serif';
+  g.fillText('GOLDEN HOUR · 19:09', 14, 148);
+});
+
+/* ---------------- Материалы (общие, переиспользуются) ---------------- */
+const std = o => new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.8, metalness: 0, envMapIntensity: 0.45 }, o));
+const matWall   = std({ color: 0xefe5d3, roughness: 0.95, envMapIntensity: 0.3 });
+const matWhite  = std({ color: 0xf8f4ea, roughness: 0.35, envMapIntensity: 0.55 });
+const matCream  = std({ color: 0xf6efe1, roughness: 0.85 });
+const matFabric = std({ color: 0xe6d7bd, roughness: 0.95, envMapIntensity: 0.3 });
+const matWood   = std({ color: 0xb08752, roughness: 0.6 });
+const matWoodL  = std({ color: 0xcaa87a, roughness: 0.55 });
+const matGold   = std({ color: 0xd4af5e, metalness: 1, roughness: 0.28, envMapIntensity: 1.25 });
+const matBrass  = std({ color: 0xb8923f, metalness: 1, roughness: 0.36, envMapIntensity: 1.1 });
+const matDark   = std({ color: 0x4a4038, metalness: 0.7, roughness: 0.4, envMapIntensity: 0.9 });
+const matSage   = std({ color: 0x8a8f5f, roughness: 0.9 });
+const matSageD  = std({ color: 0x6f7a4a, roughness: 0.9 });
+const matCocoa  = std({ color: 0x7a4a2e, roughness: 0.85 });
+// Акцентный текстиль — цвет меняется пикером вживую
+const matAccent = std({ color: new THREE.Color(state.accent), roughness: 0.85, envMapIntensity: 0.4 });
+// Лампочки люстры и ночника (общая эмиссия — общий выключатель)
+const matBulb = std({ color: 0xfff6e0, emissive: 0xffd9a4, emissiveIntensity: 3.1, roughness: 0.3 });
+const matShade = std({ color: 0xf6ead2, emissive: 0xffd9a4, emissiveIntensity: 0.9, roughness: 0.9, side: THREE.DoubleSide });
+const matLED = std({ color: 0x8a6a3a, emissive: 0xffb45e, emissiveIntensity: 1.7, roughness: 0.6 });
+const matGlass = new THREE.MeshPhysicalMaterial({ color: 0xfffbef, metalness: 0, roughness: 0.04,
+  transparent: true, opacity: 0.1, envMapIntensity: 1.8, side: THREE.DoubleSide, depthWrite: false });
+const proxyMat = new THREE.MeshBasicMaterial({ visible: false }); // невидимые зоны клика по лампам
+const ringMat = std({ color: 0xd4af5e, metalness: 1, roughness: 0.25, envMapIntensity: 1.3, emissive: 0xd4af5e, emissiveIntensity: 0.12 });
+
+/* ---------------- Хелперы геометрии ---------------- */
+const world = new THREE.Group(); scene.add(world);
+function mesh(parent, geo, mat, x=0, y=0, z=0, o={}){
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  if (o.rx) m.rotation.x = o.rx; if (o.ry) m.rotation.y = o.ry; if (o.rz) m.rotation.z = o.rz;
+  if (o.scale) m.scale.set(...o.scale);
+  m.castShadow = o.cast !== false; m.receiveShadow = o.recv !== false;
+  if (o.order !== undefined) m.renderOrder = o.order;
+  parent.add(m); return m;
+}
+const box  = (p,w,h,d,mt,x,y,z,o={}) => mesh(p, new THREE.BoxGeometry(w,h,d), mt, x,y,z, o);
+const rbox = (p,w,h,d,r,mt,x,y,z,o={}) => mesh(p, new RoundedBoxGeometry(w,h,d,o.seg||3,Math.min(r,Math.min(w,h,d)/2-0.001)), mt, x,y,z, o);
+const cyl  = (p,rt,rb,h,mt,x,y,z,o={}) => mesh(p, new THREE.CylinderGeometry(rt,rb,h,o.seg||24,1,!!o.open), mt, x,y,z, o);
+const sph  = (p,r,mt,x,y,z,o={}) => mesh(p, new THREE.SphereGeometry(r,o.ws||20,o.hs||14), mt, x,y,z, o);
+function glowSprite(parent, x, y, z, s, color, opacity){
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color, transparent: true,
+    opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+  sp.position.set(x, y, z); sp.scale.set(s, s, 1); sp.renderOrder = 7;
+  parent.add(sp); return sp;
+}
+const unitPlane = new THREE.PlaneGeometry(1, 1);
+function contact(x, z, w, d, opacity=0.32, y=0.004){
+  const m = mesh(world, unitPlane, new THREE.MeshBasicMaterial({ map: contactTex, transparent: true,
+    opacity, depthWrite: false }), x, y, z, { rx: -Math.PI/2, cast: false, recv: false, order: 1 });
+  m.scale.set(w, d, 1); return m;
+}
+
+/* ================================================================
+   ПОЛ И ПОДИУМ. Пол 6.6 × 5.4 м из 12 досок (тонкие зазоры дают
+   рисунок паркета без текстур). Подиум шире пола — эффект макета.
+   ================================================================ */
+box(world, 7.3, 0.3, 6.1, std({ color: 0x6b5844, roughness: 0.9 }), 0, -0.29, 0, { cast:false }); // подиум, верх на -0.14
+// Золотая окантовка подиума по периметру
+box(world, 7.34, 0.02, 0.04, matBrass, 0, -0.145,  3.05, { cast:false });
+box(world, 7.34, 0.02, 0.04, matBrass, 0, -0.145, -3.05, { cast:false });
+box(world, 0.04, 0.02, 6.14, matBrass,  3.65, -0.145, 0, { cast:false });
+box(world, 0.04, 0.02, 6.14, matBrass, -3.65, -0.145, 0, { cast:false });
+// Доски пола: лежат на подиуме, верх досок ровно y = 0
+for (let i = 0; i < 12; i++){
+  const c = new THREE.Color(0xc9a273).offsetHSL(0, (Math.random()-0.5)*0.04, (Math.random()-0.5)*0.045);
+  box(world, 6.6, 0.14, 0.435, std({ color: c, roughness: 0.55, envMapIntensity: 0.5 }),
+    0, -0.07, -2.7 + i*0.45 + 0.225, { cast:false });
+}
+// Тёплый ореол под макетом — макет «парит» в мягком свете
+const haloMat = new THREE.MeshBasicMaterial({ map: softTex, color: 0xffbf80, transparent: true,
+  opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+const halo = mesh(world, unitPlane, haloMat, 0, -0.47, 0, { rx:-Math.PI/2, cast:false, recv:false, order:1 });
+halo.scale.set(13, 10, 1);
+
+/* ================================================================
+   ДВЕ СТЕНЫ (высота 3 м). Задняя стена с проёмом окна в пол
+   (x от 0.7 до 3.0), левая стена глухая — под кровать и картины.
+   ================================================================ */
+box(world, 3.965, 3.0, 0.16, matWall, -1.3175, 1.5, -2.7);   // задняя стена, левый глухой участок
+box(world, 0.265, 3.0, 0.16, matWall,  3.1675, 1.5, -2.7);   // узкий простенок справа от окна
+box(world, 2.37, 0.10, 0.16, matWall,  1.85, 2.95, -2.7);    // перемычка над окном
+box(world, 2.37, 0.08, 0.16, matWall,  1.85, 0.04, -2.7);    // порожек под окном (окно «в пол»)
+box(world, 0.16, 3.0, 5.4, matWall, -3.3, 1.5, 0);           // левая стена
+// Золотые капители по верху стен — макет выглядит завершённым
+box(world, 6.6, 0.03, 0.2, matBrass, 0, 3.015, -2.7, { cast:false });
+box(world, 0.2, 0.03, 5.4, matBrass, -3.3, 3.015, 0, { cast:false });
+// Плинтусы (вдоль глухих участков, чтобы не пересекать окно)
+box(world, 3.885, 0.1, 0.025, matWhite, -1.2775, 0.05, -2.607, { cast:false });
+box(world, 0.185, 0.1, 0.025, matWhite, 3.1275, 0.05, -2.607, { cast:false });
+box(world, 0.025, 0.1, 5.24, matWhite, -3.207, 0.05, 0, { cast:false });
+// Реечная акцентная панель на задней стене между шкафом и окном
+for (let i = 0; i < 13; i++)
+  box(world, 0.055, 2.7, 0.03, matWood, -1.32 + i*0.155, 1.45, -2.605, { cast:false });
+
+/* ---------------- Окно в пол: латунная рама + стекло ---------------- */
+box(world, 2.44, 0.08, 0.14, matBrass, 1.85, 0.04, -2.7);          // нижняя рама
+box(world, 2.44, 0.12, 0.14, matBrass, 1.85, 2.90, -2.7);          // верхняя рама
+box(world, 0.07, 2.9, 0.14, matBrass, 0.665, 1.5, -2.7);           // левый импост
+box(world, 0.07, 2.9, 0.14, matBrass, 3.035, 1.5, -2.7);           // правый импост
+box(world, 0.055, 2.76, 0.09, matBrass, 1.85, 1.46, -2.7);         // средний переплёт
+// Стекло НЕ отбрасывает тень — солнечный свет проходит в комнату
+mesh(world, new THREE.PlaneGeometry(1.09, 2.76), matGlass, 1.275, 1.46, -2.7, { cast:false, recv:false, order:2 });
+mesh(world, new THREE.PlaneGeometry(1.09, 2.76), matGlass, 2.425, 1.46, -2.7, { cast:false, recv:false, order:2 });
+
+/* ---------------- Шторы: волнистые полотна на латунном карнизе ---------------- */
+cyl(world, 0.014, 0.014, 3.1, matBrass, 1.85, 2.9, -2.52, { rz: Math.PI/2 });
+box(world, 0.03, 0.03, 0.11, matBrass, 0.75, 2.9, -2.575, { cast:false });
+box(world, 0.03, 0.03, 0.11, matBrass, 2.95, 2.9, -2.575, { cast:false });
+const curtains = [];
+function makeCurtain(cx){
+  const geo = new THREE.PlaneGeometry(0.5, 2.82, 24, 4);
+  const pos = geo.attributes.position;
+  const base = [];
+  for (let i = 0; i < pos.count; i++){
+    const x = pos.getX(i), y = pos.getY(i), pleat = Math.sin(x*26)*0.05;
+    pos.setZ(i, pleat); base.push(x, y, pleat);
+  }
+  geo.computeVertexNormals();
+  const m = mesh(world, geo, std({ color: 0xf3e8d2, roughness: 0.95, side: THREE.DoubleSide,
+    transparent: true, opacity: 0.94 }), cx, 1.47, -2.52, { cast:false });
+  curtains.push({ geo, base, cx });
+}
+makeCurtain(0.62);   // левая штора у края окна
+makeCurtain(3.05);   // правая штора у простенка
+
+/* ================================================================
+   УЛИЦА ЗА ОКНОМ: небо-градиент, низкое солнце золотого часа,
+   силуэты домов на террасе, облака. Всё видно сквозь стекло.
+   ================================================================ */
+drawSky(state.timeOfDay);
+mesh(world, new THREE.PlaneGeometry(26, 13), new THREE.MeshBasicMaterial({ map: skyTex, toneMapped: false, fog: false }),
+  0, 3.8, -9.6, { cast:false, recv:false });
+const terraceMat = std({ color: 0x8a6b4a, roughness: 1, envMapIntensity: 0.2 });
+box(world, 26, 0.12, 8, terraceMat, 0.5, -0.08, -6.8, { cast:false, recv:false }); // терраса, на ней стоят дома
+const sunDiscMat = new THREE.MeshBasicMaterial({ color: 0xfff0c0, toneMapped: false, fog: false });
+const sunDisc = mesh(world, new THREE.CircleGeometry(0.7, 40), sunDiscMat, 0.1, 1.62, -9.0, { cast:false, recv:false });
+const sunGlow = glowSprite(world, 0.1, 1.62, -8.95, 4.2, 0xffd9a0, 0.85);
+const buildingsMat = std({ color: 0xd8b58c, roughness: 1, envMapIntensity: 0.25 });
+const windowsMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0, toneMapped: false });
+const winPlaces = [];
+[[-2.2,1.0,1.2],[-0.9,1.2,1.8],[0.4,0.9,1.05],[1.6,1.15,1.55],[2.9,0.95,0.9],[4.2,1.25,1.35]].forEach(([x,w,h])=>{
+  box(world, w, h, 0.6, buildingsMat, x, h/2 - 0.02, -8.0, { cast:false, recv:false });
+  const cols = Math.floor(w/0.24), rows = Math.floor(h/0.32);
+  for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++)
+    if (Math.random() > 0.45) winPlaces.push([x - w/2 + 0.16 + c*0.24, 0.18 + r*0.32, -7.69]);
+});
+{ // окна домов загораются вечером (InstancedMesh — один вызов отрисовки)
+  const dummy = new THREE.Object3D();
+  const inst = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.09, 0.12), windowsMat, winPlaces.length);
+  winPlaces.forEach((p, i) => { dummy.position.set(...p); dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix); });
+  inst.instanceMatrix.needsUpdate = true; inst.castShadow = inst.receiveShadow = false;
+  world.add(inst);
+}
+const cloudMat = new THREE.MeshBasicMaterial({ color: 0xfff6e6, transparent: true, opacity: 0.8, toneMapped: false, fog: false });
+const clouds = [];
+[[-1.6,3.4],[0.9,4.1],[3.4,3.0]].forEach(([x,y],i)=>{
+  const g = new THREE.Group(); g.position.set(x, y, -9.2);
+  [[0,0,0,1],[0.7,-0.08,0,0.7],[-0.65,-0.05,0,0.6]].forEach(([ox,oy,oz,s])=>{
+    const m = sph(g, 0.5, cloudMat, ox, oy, oz, { cast:false, recv:false });
+    m.scale.set(1.6*s, 0.5*s, 0.8*s);
+  });
+  g.userData.speed = 0.05 + i*0.02; world.add(g); clouds.push(g);
+});
+// Градиентный фон-сфера вокруг макета (вершинные цвета, день ↔ вечер)
+const backGeo = new THREE.SphereGeometry(44, 32, 20);
+const backPos = backGeo.attributes.position;
+const backNY = [], backDay = [], backNight = [];
+{
+  const bD = new THREE.Color(0x1b1410), tD = new THREE.Color(0x2e2114), hD = new THREE.Color(0x6a4416);
+  const bN = new THREE.Color(0x140f0e), tN = new THREE.Color(0x201822), hN = new THREE.Color(0x4a2a18);
+  for (let i = 0; i < backPos.count; i++){
+    const ny = backPos.getY(i)/44; backNY.push(ny);
+    const k = THREE.MathUtils.smoothstep(ny, -0.4, 0.9);
+    const band = Math.exp(-Math.pow((ny-0.05)/0.12, 2));
+    backDay.push(bD.clone().lerp(tD, k).lerp(hD, band*0.8));
+    backNight.push(bN.clone().lerp(tN, k).lerp(hN, band*0.6));
+  }
+  backGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(backPos.count*3), 3));
+}
+const backdrop = new THREE.Mesh(backGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, toneMapped: false }));
+scene.add(backdrop);
+function updateBackdrop(t){
+  const attr = backGeo.attributes.color, c = new THREE.Color();
+  for (let i = 0; i < backNY.length; i++){
+    c.copy(backDay[i]).lerp(backNight[i], t);
+    attr.setXYZ(i, c.r, c.g, c.b);
+  }
+  attr.needsUpdate = true;
+}
+
+/* ================================================================
+   КОВАЁР в центре комнаты: на нём стоит банкетка у ног кровати.
+   ================================================================ */
+rbox(world, 3.0, 0.045, 2.5, 0.02, std({ color: 0xe9dcc6, roughness: 1, envMapIntensity: 0.2 }), 0.8, 0.0225, 0.65, { cast:false });
+rbox(world, 2.7, 0.004, 2.2, 0.002, std({ color: 0xdfcfb2, roughness: 1 }), 0.8, 0.0475, 0.65, { cast:false });
+box(world, 2.85, 0.003, 0.05, matAccent, 0.8, 0.0495, -0.32, { cast:false });
+box(world, 2.85, 0.003, 0.05, matAccent, 0.8, 0.0495, 1.62, { cast:false });
+
+/* ================================================================
+   БОЛЬШАЯ КРОВАТЬ (1.85 × 2.1 м) у левой стены, изголовьем к стене.
+   Ножки на полу, матрас на основании, одеяло на матрасе — ничего
+   не висит и не пересекается.
+   ================================================================ */
+const bed = new THREE.Group(); world.add(bed);
+// Четыре латунные ножки стоят на полу (y 0…0.10)
+[[-3.0,-0.32],[-3.0,1.42],[-1.06,-0.32],[-1.06,1.42]].forEach(([x,z]) => cyl(bed, 0.03, 0.025, 0.10, matBrass, x, 0.05, z));
+rbox(bed, 2.1, 0.2, 1.8, 0.03, matWoodL, -2.03, 0.20, 0.55);                    // основание, лежит на ножках
+rbox(bed, 0.14, 1.15, 1.92, 0.04, std({ color: 0xd9c6a5, roughness: 0.95 }), -3.15, 0.675, 0.55); // изголовье к стене
+for (let i = 0; i < 6; i++)                                                      // вертикальные каналы изголовья
+  rbox(bed, 0.02, 1.0, 0.26, 0.008, std({ color: 0xcdb894, roughness: 0.95 }), -3.074, 0.70, -0.2 + i*0.3, { cast:false });
+rbox(bed, 2.0, 0.24, 1.7, 0.07, matWhite, -2.05, 0.42, 0.55, { seg: 4 });       // белый матрас на основании
+rbox(bed, 1.12, 0.15, 1.76, 0.06, matFabric, -1.54, 0.615, 0.55, { seg: 4 });   // бежевое одеяло на матрасе
+rbox(bed, 0.5, 0.06, 1.78, 0.03, matAccent, -1.15, 0.72, 0.55);                 // акцентный плед поверх одеяла
+// Белые подушки у изголовья (нижняя грань ровно на матрасе)
+rbox(bed, 0.6, 0.17, 0.44, 0.07, matCream, -2.78, 0.625, 0.14, { ry: 0.1, seg: 4 });
+rbox(bed, 0.6, 0.17, 0.44, 0.07, matCream, -2.78, 0.625, 0.96, { ry: -0.1, seg: 4 });
+// Две декоративные акцентные подушки лежат на одеяле
+rbox(bed, 0.42, 0.14, 0.34, 0.06, matAccent, -1.95, 0.76, 0.35, { ry: 0.15, seg: 4 });
+rbox(bed, 0.42, 0.14, 0.34, 0.06, matAccent, -1.95, 0.76, 0.75, { ry: -0.12, seg: 4 });
+box(bed, 0.02, 0.02, 1.7, matLED, -0.99, 0.12, 0.55, { cast:false });           // LED-подсветка под основанием
+const underGlowMat = new THREE.MeshBasicMaterial({ map: softTex, color: 0xffb45e, transparent: true,
+  opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+const underGlow = mesh(bed, unitPlane, underGlowMat, -2.0, 0.015, 0.55, { rx:-Math.PI/2, cast:false, recv:false, order:1 });
+underGlow.scale.set(2.2, 1.9, 1);
+contact(-2.0, 0.55, 2.5, 2.15, 0.38);
+
+/* ---------------- Банкетка у ног кровати — стоит на ковре ---------------- */
+const rugTop = 0.045;
+const bench = new THREE.Group(); world.add(bench);
+[[-0.60,0.12],[-0.60,1.08],[-0.30,0.12],[-0.30,1.08]].forEach(([x,z]) => cyl(bench, 0.016, 0.013, 0.30, matBrass, x, rugTop+0.15, z));
+rbox(bench, 0.42, 0.13, 1.15, 0.05, matFabric, -0.45, rugTop+0.365, 0.6, { seg: 4 });
+rbox(bench, 0.34, 0.045, 0.4, 0.02, matAccent, -0.45, rugTop+0.4525, 0.25);     // сложенный плед на банкетке
+contact(-0.45, 0.6, 0.65, 1.35, 0.3, rugTop + 0.007);
+
+/* ================================================================
+   ТУМБОЧКА у изголовья кровати (между кроватью и шкафом).
+   На ней — настольная лампа (тоже кликабельная), книги и ваза.
+   ================================================================ */
+const night = new THREE.Group(); world.add(night);
+[[-3.14,-1.04],[-3.14,-0.66],[-2.72,-1.04],[-2.72,-0.66]].forEach(([x,z]) => cyl(night, 0.015, 0.012, 0.10, matBrass, x, 0.05, z));
+rbox(night, 0.55, 0.46, 0.5, 0.03, matWoodL, -2.93, 0.33, -0.85);              // корпус на ножках
+rbox(night, 0.59, 0.03, 0.54, 0.01, matWhite, -2.93, 0.575, -0.85);            // белая столешница
+box(night, 0.47, 0.17, 0.02, matWood, -2.93, 0.435, -0.59);                    // фасады ящиков
+box(night, 0.47, 0.17, 0.02, matWood, -2.93, 0.225, -0.59);
+sph(night, 0.014, matGold, -2.93, 0.435, -0.575, { cast:false });
+sph(night, 0.014, matGold, -2.93, 0.225, -0.575, { cast:false });
+box(night, 0.2, 0.025, 0.14, matCocoa, -3.05, 0.6025, -0.98, { ry: 0.2 });     // стопка книг на столешнице
+box(night, 0.18, 0.022, 0.13, matCream, -3.05, 0.626, -0.98, { ry: 0.05 });
+// Ваза (LatheGeometry) с веточкой — стоит на столешнице
+{
+  const pts = [[0.001,0],[0.05,0.005],[0.062,0.03],[0.045,0.09],[0.02,0.13],[0.024,0.17],[0.03,0.19]].map(p => new THREE.Vector2(...p));
+  mesh(night, new THREE.LatheGeometry(pts, 32), std({ color: 0xc9a24b, metalness: 0.6, roughness: 0.35, envMapIntensity: 1 }), -3.10, 0.59, -0.70);
+  for (let i = 0; i < 3; i++){
+    cyl(night, 0.003, 0.003, 0.16, matSageD, -3.10 + (i-1)*0.012, 0.85, -0.70 + (i-1)*0.008, { rz: (i-1)*0.25, cast:false });
+    sph(night, 0.02, matSage, -3.10 + (i-1)*0.035, 0.93, -0.70 + (i-1)*0.02, { scale:[1,0.5,1], cast:false });
+  }
+}
+contact(-2.93, -0.85, 0.78, 0.72);
+// Настольная лампа: латунная ножка + тканевый абажур, светится вместе с люстрой
+const nightLampG = new THREE.Group(); nightLampG.position.set(-2.86, 0.59, -0.72); world.add(nightLampG);
+cyl(nightLampG, 0.055, 0.06, 0.02, matBrass, 0, 0.01, 0);
+cyl(nightLampG, 0.011, 0.011, 0.20, matBrass, 0, 0.12, 0);
+cyl(nightLampG, 0.075, 0.10, 0.15, matShade, 0, 0.295, 0, { open:true, cast:false });
+sph(nightLampG, 0.035, matBulb, 0, 0.28, 0, { cast:false });
+const nightGlows = [glowSprite(nightLampG, 0, 0.29, 0, 0.42, 0xffd9a4, 0.5)];
+const nightPoint = new THREE.PointLight(0xffd9a4, 7, 3.5, 2);
+nightPoint.position.set(0, 0.32, 0); nightLampG.add(nightPoint);
+mesh(nightLampG, new THREE.SphereGeometry(0.24, 8, 6), proxyMat, 0, 0.28, 0, { cast:false, recv:false }); // зона клика
+
+/* ================================================================
+   ШКАФ у задней стены слева от реечной панели. Правая дверца —
+   настоящее зеркало (Reflector), отражающее комнату.
+   ================================================================ */
+const ward = new THREE.Group(); world.add(ward);
+rbox(ward, 1.75, 2.44, 0.62, 0.02, std({ color: 0xf1e8da, roughness: 0.5, envMapIntensity: 0.5 }), -2.3, 1.22, -2.31); // корпус на полу
+box(ward, 1.71, 0.06, 0.02, matBrass, -2.3, 0.03, -1.99, { cast:false });      // цоколь
+box(ward, 1.77, 0.025, 0.64, matBrass, -2.3, 2.4525, -2.31);                   // карниз
+rbox(ward, 0.845, 2.28, 0.035, 0.01, matCream, -2.735, 1.22, -1.9825);         // левая дверца
+rbox(ward, 0.845, 2.28, 0.035, 0.01, matCream, -1.865, 1.22, -1.9825);         // правая дверца (под зеркало)
+cyl(ward, 0.012, 0.012, 0.55, matGold, -2.36, 1.25, -1.945);                   // ручки у стыка дверец
+cyl(ward, 0.012, 0.012, 0.55, matGold, -2.24, 1.25, -1.945);
+const mirrorRes = isCoarse ? 640 : 1024;
+const mirror = new Reflector(new THREE.PlaneGeometry(0.72, 2.1), {
+  clipBias: 0.003, textureWidth: mirrorRes, textureHeight: mirrorRes, color: 0xe8e2d6 });
+mirror.position.set(-1.865, 1.22, -1.9633); world.add(mirror);
+const mirrorFallback = mesh(world, new THREE.PlaneGeometry(0.72, 2.1),
+  std({ color: 0xd8d2c6, metalness: 1, roughness: 0.06, envMapIntensity: 1.6 }), -1.865, 1.22, -1.9645, { cast:false });
+mirrorFallback.visible = false;
+// Латунная рамка зеркала
+box(world, 0.78, 0.025, 0.02, matBrass, -1.865, 2.285, -1.962, { cast:false });
+box(world, 0.78, 0.025, 0.02, matBrass, -1.865, 0.155, -1.962, { cast:false });
+box(world, 0.025, 2.16, 0.02, matBrass, -2.2375, 1.22, -1.962, { cast:false });
+box(world, 0.025, 2.16, 0.02, matBrass, -1.4925, 1.22, -1.962, { cast:false });
+contact(-2.3, -2.31, 2.0, 0.9);
+
+/* ================================================================
+   БЕЛЫЙ ДЛИННЫЙ СТОЛ (2.05 м) у окна + ноутбук, кружка, блокнот.
+   Столешница на двух белых боковинах, всё стоит на полу.
+   ================================================================ */
+const desk = new THREE.Group(); world.add(desk);
+box(desk, 0.05, 0.72, 0.56, matWhite, 0.73, 0.36, -2.29);                      // левая боковина-нога
+box(desk, 0.05, 0.72, 0.56, matWhite, 2.67, 0.36, -2.29);                      // правая боковина-нога
+box(desk, 1.89, 0.04, 0.04, matBrass, 1.7, 0.18, -2.45);                       // латунная царга между ногами
+rbox(desk, 2.05, 0.05, 0.62, 0.015, matWhite, 1.7, 0.745, -2.29);              // столешница, верх на y = 0.77
+rbox(desk, 0.42, 0.5, 0.5, 0.02, matWhite, 2.42, 0.25, -2.30);                 // тумба под столешницей
+box(desk, 0.3, 0.02, 0.02, matGold, 2.42, 0.42, -2.04, { cast:false });
+contact(1.7, -2.29, 2.3, 0.85);
+// Ноутбук: основание на столешнице, экран на петле раскрыт к пользователю
+const laptop = new THREE.Group(); laptop.position.set(1.45, 0.77, -2.24); laptop.rotation.y = -0.12; desk.add(laptop);
+rbox(laptop, 0.36, 0.016, 0.25, 0.006, matDark, 0, 0.008, 0);
+{ // клавиатура — InstancedMesh из мелких клавиш
+  const dummy = new THREE.Object3D();
+  const keys = new THREE.InstancedMesh(new THREE.BoxGeometry(0.021, 0.005, 0.021),
+    std({ color: 0x241d16, roughness: 0.6 }), 70);
+  let k = 0;
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 14; c++){
+    dummy.position.set(-0.155 + c*0.024, 0.0185, -0.085 + r*0.024);
+    dummy.updateMatrix(); keys.setMatrixAt(k++, dummy.matrix);
+  }
+  keys.instanceMatrix.needsUpdate = true; keys.castShadow = keys.receiveShadow = false;
+  laptop.add(keys);
+}
+mesh(laptop, new THREE.PlaneGeometry(0.09, 0.055), std({ color: 0x33291f, roughness: 0.5 }), 0, 0.0165, 0.083, { rx:-Math.PI/2, cast:false });
+const hinge = new THREE.Group(); hinge.position.set(0, 0.016, -0.122); hinge.rotation.x = -0.35; laptop.add(hinge);
+const screenGeo = new RoundedBoxGeometry(0.36, 0.24, 0.012, 2, 0.005); screenGeo.translate(0, 0.12, 0);
+mesh(hinge, screenGeo, matDark, 0, 0, 0);
+const matScreen = std({ color: 0x111111, roughness: 0.4, map: screenTex, emissive: 0xffffff, emissiveMap: screenTex, emissiveIntensity: 1.15 });
+mesh(hinge, new THREE.PlaneGeometry(0.335, 0.215), matScreen, 0, 0.12, 0.0075, { cast:false });
+mesh(hinge, new THREE.CircleGeometry(0.02, 20), matGold, 0, 0.12, -0.0075, { ry: Math.PI, cast:false });
+// Кружка кофе с паром, мышь, блокнот с ручкой, растение — на столешнице
+cyl(desk, 0.045, 0.04, 0.11, matCream, 2.1, 0.825, -2.18);
+mesh(desk, new THREE.TorusGeometry(0.032, 0.009, 10, 24, Math.PI), matCream, 2.148, 0.825, -2.18, { rz: -Math.PI/2, cast:false });
+mesh(desk, new THREE.CircleGeometry(0.038, 20), std({ color: 0x4a2f1d, roughness: 0.3 }), 2.1, 0.878, -2.18, { rx:-Math.PI/2, cast:false });
+const steam = [glowSprite(desk, 2.1, 0.93, -2.18, 0.07, 0xfff4e0, 0.2), glowSprite(desk, 2.1, 1.0, -2.18, 0.09, 0xfff4e0, 0.15)];
+rbox(desk, 0.055, 0.025, 0.09, 0.012, matCream, 1.78, 0.7825, -2.2, { ry: 0.2 });
+rbox(desk, 0.16, 0.02, 0.22, 0.008, matCream, 1.13, 0.78, -2.2, { ry: 0.15 });
+rbox(desk, 0.15, 0.014, 0.21, 0.006, matCocoa, 1.13, 0.797, -2.2, { ry: 0.1 });
+cyl(desk, 0.006, 0.006, 0.14, matGold, 1.13, 0.81, -2.2, { rz: Math.PI/2, ry: 0.4, cast:false });
+cyl(desk, 0.05, 0.04, 0.08, std({ color: 0xc9b18f, roughness: 0.9 }), 0.85, 0.81, -2.42);
+for (let i = 0; i < 5; i++){
+  const a = i/5*Math.PI*2;
+  sph(desk, 0.045, i%2 ? matSage : matSageD, 0.85 + Math.cos(a)*0.035, 0.885, -2.42 + Math.sin(a)*0.035, { scale:[1,0.55,1], cast:false });
+}
+
+/* ---------------- Стул у стола (стоит на полу, спинка к столу) ---------------- */
+const chair = new THREE.Group(); chair.position.set(1.55, 0, -1.52); world.add(chair);
+[[-0.17,-0.16],[-0.17,0.16],[0.17,-0.16],[0.17,0.16]].forEach(([x,z]) => cyl(chair, 0.016, 0.013, 0.415, matBrass, x, 0.2075, z));
+rbox(chair, 0.46, 0.07, 0.44, 0.03, matFabric, 0, 0.45, 0, { seg: 4 });        // сиденье на ножках
+const backGeo = new RoundedBoxGeometry(0.44, 0.48, 0.05, 3, 0.025); backGeo.translate(0, 0.24, 0);
+mesh(chair, backGeo, matFabric, 0, 0.485, 0.195, { rx: 0.12 });                 // спинка от кромки сиденья
+contact(1.55, -1.52, 0.72, 0.72);
+
+/* ---------------- Пуф и большое растение у окна ---------------- */
+cyl(world, 0.30, 0.32, 0.32, std({ color: 0xe8dcc4, roughness: 1 }), 0.35, 0.16, -1.62);
+mesh(world, new THREE.TorusGeometry(0.295, 0.01, 8, 40), matAccent, 0.35, 0.315, -1.62, { rx: Math.PI/2, cast:false });
+sph(world, 0.015, matGold, 0.35, 0.325, -1.62, { cast:false });
+contact(0.35, -1.62, 0.8, 0.8);
+// Растение в правом углу у окна: горшок на полу, крона над стволом
+cyl(world, 0.19, 0.15, 0.30, std({ color: 0xc9b18f, roughness: 0.9 }), 2.95, 0.15, -2.25);
+mesh(world, new THREE.CircleGeometry(0.165, 20), std({ color: 0x3a2a1a, roughness: 1 }), 2.95, 0.298, -2.25, { rx:-Math.PI/2, cast:false });
+cyl(world, 0.022, 0.028, 0.75, matCocoa, 2.95, 0.65, -2.25);
+for (let i = 0; i < 11; i++){
+  const a = i*2.4, r = 0.1 + (i%3)*0.07, y = 0.85 + (i/11)*0.7;
+  const leaf = sph(world, 0.16, i%2 ? matSage : matSageD, 2.95 + Math.cos(a)*r, y, -2.25 + Math.sin(a)*r, { scale:[1,0.35,0.62] });
+  leaf.rotation.set(Math.sin(a)*0.5, a, Math.cos(a)*0.4);
+}
+contact(2.95, -2.25, 0.62, 0.62);
+
+/* ---------------- Полка с книгами, свечой и растением на реечной стене ---------------- */
+rbox(world, 1.6, 0.04, 0.26, 0.01, matWhite, -0.35, 1.75, -2.455);             // полка (верх на 1.77)
+box(world, 0.03, 0.14, 0.27, matBrass, -1.0, 1.66, -2.445, { cast:false });
+box(world, 0.03, 0.14, 0.27, matBrass, 0.3, 1.66, -2.445, { cast:false });
+[[0.26,0.045,matSage],[0.3,0.05,matCocoa],[0.22,0.04,matCream]].forEach(([h,w,m],i)=>{
+  box(world, w, h, 0.17, m, -0.98 + i*0.055, 1.77 + h/2, -2.45);               // книги стоят на полке
+});
+{ // четвёртая книга наклонена и опирается на стопку
+  const g = new THREE.BoxGeometry(0.05, 0.28, 0.17); g.translate(0, 0.14, 0);
+  mesh(world, g, matAccent, -0.72, 1.77, -2.45, { rz: 0.14 });
+}
+cyl(world, 0.035, 0.035, 0.09, matCream, -0.15, 1.815, -2.45);                // свеча на полке
+const flame = sph(world, 0.012, std({ color: 0xffd9a0, emissive: 0xffb45e, emissiveIntensity: 3, roughness: 0.5 }),
+  -0.15, 1.875, -2.45, { scale:[1,1.6,1], cast:false });
+const candleGlow = glowSprite(world, -0.15, 1.88, -2.45, 0.16, 0xffb45e, 0.4);
+cyl(world, 0.04, 0.033, 0.07, matCocoa, 0.28, 1.805, -2.45);
+for (let i = 0; i < 4; i++){
+  const a = i/4*Math.PI*2;
+  sph(world, 0.035, matSage, 0.28 + Math.cos(a)*0.028, 1.865, -2.45 + Math.sin(a)*0.028, { scale:[1,0.5,1], cast:false });
+}
+
+/* ---------------- Две картины с геометрией над изголовьем (на левой стене) ---------------- */
+function artFrame(z, variant){
+  const g = new THREE.Group(); g.position.set(-3.205, 1.85, z); g.rotation.y = Math.PI/2; world.add(g);
+  rbox(g, 0.5, 0.7, 0.03, 0.008, matGold, 0, 0, 0);
+  mesh(g, new THREE.PlaneGeometry(0.44, 0.64), matCream, 0, 0, 0.016, { cast:false });
+  if (variant === 0){
+    mesh(g, new THREE.TorusGeometry(0.13, 0.018, 8, 28, Math.PI), matCocoa, 0, -0.04, 0.02, { rz: 0.6, cast:false });
+    mesh(g, new THREE.CircleGeometry(0.06, 24), matAccent, 0.08, 0.14, 0.021, { cast:false });
+    mesh(g, new THREE.CircleGeometry(0.02, 16), matGold, -0.12, 0.2, 0.021, { cast:false });
+  } else {
+    [[0.16,0.3,matWood],[0.02,0.24,matCocoa],[-0.12,0.34,matFabric]].forEach(([y,w,m])=>{
+      mesh(g, new THREE.PlaneGeometry(w, 0.05), m, 0, y, 0.02, { cast:false });
+    });
+    mesh(g, new THREE.CircleGeometry(0.05, 24), matAccent, -0.1, -0.2, 0.021, { cast:false });
+  }
+}
+artFrame(0.15, 0); artFrame(0.95, 1);
+
+/* ================================================================
+   ЛЮСТРА С ПТИЧКАМИ — главная интерактивная деталь.
+   Подвешена к белой балке: балка одним концом в задней стене,
+   другой опирается на латунную стойку, стоящую на полу.
+   Клик по люстре (Raycaster) включает/выключает свет.
+   ================================================================ */
+box(world, 0.16, 0.14, 5.24, matWhite, -0.5, 2.90, 0);                         // балка от стены к открытому краю
+box(world, 0.17, 0.018, 5.25, matBrass, -0.5, 2.822, 0, { cast:false });       // золотая полоса под балкой
+box(world, 0.18, 0.16, 0.03, matBrass, -0.5, 2.90, 2.625, { cast:false });
+cyl(world, 0.03, 0.03, 2.82, matBrass, -0.5, 1.41, 2.55);                      // стойка: пол → балка, без зазоров
+cyl(world, 0.07, 0.08, 0.02, matBrass, -0.5, 0.01, 2.55);
+cyl(world, 0.045, 0.045, 0.04, matBrass, -0.5, 2.80, 2.55, { cast:false });
+contact(-0.5, 2.55, 0.3, 0.3);
+
+const chandG = new THREE.Group(); chandG.position.set(-0.5, 0, 0.35); world.add(chandG);
+cyl(chandG, 0.06, 0.06, 0.03, matBrass, 0, 2.815, 0, { cast:false });          // чашка у балки
+cyl(chandG, 0.012, 0.012, 0.55, matBrass, 0, 2.555, 0);                        // штанга до кольца
+mesh(chandG, new THREE.TorusGeometry(0.55, 0.02, 12, 64), ringMat, 0, 2.26, 0, { rx: Math.PI/2 }); // внешнее золотое кольцо
+mesh(chandG, new THREE.TorusGeometry(0.30, 0.016, 10, 48), ringMat, 0, 2.42, 0, { rx: Math.PI/2 }); // внутреннее кольцо
+for (let i = 0; i < 3; i++){
+  const a = (i/3)*Math.PI*2 + Math.PI/2;
+  cyl(chandG, 0.005, 0.005, 0.16, matBrass, Math.cos(a)*0.30, 2.34, Math.sin(a)*0.30, { cast:false });
+}
+cyl(chandG, 0.008, 0.008, 0.14, matBrass, 0, 2.21, 0, { cast:false });
+sph(chandG, 0.075, matBulb, 0, 2.10, 0, { cast:false, ws:24, hs:18 });         // центральная колба-шар
+const lampGlows = [glowSprite(chandG, 0, 2.10, 0, 0.5, 0xffd9a4, 0.55)];
+const bulbGeo = new THREE.SphereGeometry(0.045, 18, 12);
+for (let i = 0; i < 6; i++){                                                    // 6 ламп на коротких штангах по кольцу
+  const a = (i/6)*Math.PI*2 + Math.PI/6;
+  const x = Math.cos(a)*0.55, z = Math.sin(a)*0.55;
+  cyl(chandG, 0.005, 0.005, 0.12, matBrass, x, 2.20, z, { cast:false });
+  mesh(chandG, bulbGeo, matBulb, x, 2.115, z, { cast:false });
+  lampGlows.push(glowSprite(chandG, x, 2.115, z, 0.32, 0xffd9a4, 0.5));
+}
+// Птички: тело/голова/крылья/хвост из сфер и конусов, сидят НА кольце
+const birds = [];
+function makeBird(color, crest){
+  const g = new THREE.Group();
+  const bm = std({ color, roughness: 0.6, envMapIntensity: 0.5 });
+  const body = sph(g, 0.075, bm, 0, 0.075, 0, { scale:[1,0.95,1.35], cast:false });
+  const head = sph(g, 0.048, bm, 0, 0.145, 0.075, { cast:false });
+  mesh(g, new THREE.ConeGeometry(0.014, 0.04, 10), matGold, 0, 0.145, 0.135, { rx: Math.PI/2, cast:false });
+  box(g, 0.032, 0.01, 0.085, bm, 0, 0.09, -0.12, { rx: -0.45, cast:false });
+  const wingGeo = new THREE.SphereGeometry(0.05, 14, 10);
+  const wingL = mesh(g, wingGeo, bm, -0.075, 0.085, -0.01, { rz: 0.35, scale:[0.35,0.75,1.15], cast:false });
+  const wingR = mesh(g, wingGeo, bm,  0.075, 0.085, -0.01, { rz: -0.35, scale:[0.35,0.75,1.15], cast:false });
+  sph(g, 0.007, std({ color: 0x2a2018, roughness: 0.4 }), -0.028, 0.158, 0.118, { cast:false });
+  sph(g, 0.007, std({ color: 0x2a2018, roughness: 0.4 }),  0.028, 0.158, 0.118, { cast:false });
+  cyl(g, 0.004, 0.004, 0.02, matGold, -0.02, 0.01, 0.01, { cast:false });
+  cyl(g, 0.004, 0.004, 0.02, matGold,  0.02, 0.01, 0.01, { cast:false });
+  if (crest) mesh(g, new THREE.ConeGeometry(0.012, 0.035, 8), matGold, 0, 0.195, 0.06, { rx: -0.3, cast:false });
+  g.scale.setScalar(1.2);
+  g.userData = { wingL, wingR, head, phase: Math.random()*7, flutter: 0, baseY: 0 };
+  birds.push(g); return g;
+}
+// Три птички на кольце люстры (кликаются вместе с ней)
+[[0.35, 0xf6efe2, true],[2.44, 0xc8a06a, false],[4.62, 0xd9b36a, false]].forEach(([a, c, crest])=>{
+  const b = makeBird(c, crest);
+  b.position.set(Math.cos(a)*0.55, 2.28, Math.sin(a)*0.55);
+  b.rotation.y = -a + Math.PI/2 + (Math.random()-0.5)*0.6;
+  b.userData.baseY = 2.28; chandG.add(b);
+});
+// Четвёртая птичка сидит на карнизе шкафа — декоративная деталь
+{
+  const b = makeBird(0xf6efe2, false);
+  b.position.set(-2.0, 2.465, -2.25); b.rotation.y = 0.7;
+  b.userData.baseY = 2.465; world.add(b);
+}
+// Невидимая сфера — удобная зона клика по всей люстре
+mesh(chandG, new THREE.SphereGeometry(0.8, 10, 8), proxyMat, 0, 2.3, 0, { cast:false, recv:false });
+// Свет люстры: направленный вниз Spot (с тенью) + мягкая заливка Point
+const spot = new THREE.SpotLight(0xffd9a4, 78, 0, 1.15, 0.6, 1.6);
+spot.position.set(0, 2.02, 0);
+spot.castShadow = true;
+spot.shadow.mapSize.set(1024, 1024);
+spot.shadow.bias = -0.0003; spot.shadow.normalBias = 0.02;
+spot.shadow.camera.near = 0.3; spot.shadow.camera.far = 8;
+chandG.add(spot); spot.target.position.set(0, 0, 0); chandG.add(spot.target);
+const fill = new THREE.PointLight(0xffd9a4, 26, 0, 2);
+fill.position.set(0, 2.35, 0); chandG.add(fill);
+// Объёмный конус тёплого света под люстрой
+const coneMat = new THREE.MeshBasicMaterial({ map: coneTex, color: 0xffd9a4, transparent: true, opacity: 0.1,
+  blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+const cone = mesh(chandG, new THREE.ConeGeometry(1.35, 2.05, 40, 1, true), coneMat, 0, 1.045, 0, { cast:false, recv:false, order:5 });
+
+/* ================================================================
+   ОСВЕЩЕНИЕ СЦЕНЫ: солнце золотого часа светит сквозь окно
+   (стены отбрасывают тень — на полу реальный световой прямоугольник),
+   hemisphere + окружение дают мягкую жёлто-белую заливку.
+   ================================================================ */
+const sun = new THREE.DirectionalLight(0xfff0d0, 2.1);
+sun.position.set(2.4, 4.6, -6.0);                                              // снаружи, за окном
+sun.target.position.set(0.2, 0, 1.0);                                          // луч падает на ковёр у кровати
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -7.5; sun.shadow.camera.right = 7.5;
+sun.shadow.camera.top = 7.5; sun.shadow.camera.bottom = -7.5;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 25;
+sun.shadow.bias = -0.00035; sun.shadow.normalBias = 0.025;
+scene.add(sun, sun.target);
+const hemi = new THREE.HemisphereLight(0xfff2dc, 0x8a6a4a, 0.42); scene.add(hemi);
+const amb = new THREE.AmbientLight(0xffe8c8, 0.11); scene.add(amb);
+
+/* ---------------- Объёмные лучи из окна + пылинки ---------------- */
+const SUN_DIR = new THREE.Vector3(-2.2, -4.6, 7.0).normalize();
+const rayMats = [];
+for (let i = 0; i < 3; i++){
+  const m = new THREE.MeshBasicMaterial({ map: shaftTex, color: 0xffdf9e, transparent: true, opacity: 0.12,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const g = new THREE.PlaneGeometry(2.2, 4.6); g.translate(0, -2.3, 0);
+  const ray = new THREE.Mesh(g, m);
+  ray.position.set(1.85 + (i-1)*0.35, 2.72, -2.60);
+  ray.quaternion.setFromUnitVectors(new THREE.Vector3(0,-1,0), SUN_DIR);
+  ray.rotateOnWorldAxis(SUN_DIR, (i-1)*0.14);
+  ray.renderOrder = 4; ray.castShadow = ray.receiveShadow = false;
+  world.add(ray); rayMats.push(m); ray.userData.mesh = ray;
+}
+const rayMeshes = world.children.filter(o => o.userData && o.userData.mesh === o);
+// Пылинки: 60% в луче из окна, 40% по комнате — медленно дрейфуют
+const DUST_N = 220;
+const dustPos = new Float32Array(DUST_N*3);
+const dustSeed = [];
+for (let i = 0; i < DUST_N; i++){
+  const inShaft = i < DUST_N*0.6;
+  const bx = inShaft ? 0.2 + Math.random()*2.2 : -3 + Math.random()*6;
+  const by = Math.random()*2.6;
+  const bz = inShaft ? -2.5 + Math.random()*3.8 : -2.5 + Math.random()*5;
+  dustSeed.push({ bx, by, bz, sp: 0.5 + Math.random(), ph: Math.random()*7, am: 0.06 + Math.random()*0.12 });
+  dustPos.set([bx, 0.1 + by, bz], i*3);
+}
+const dustGeo = new THREE.BufferGeometry();
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+const dustMat = new THREE.PointsMaterial({ size: 0.03, map: softTex, color: 0xffe2b0, transparent: true,
+  opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, toneMapped: false });
+const dust = new THREE.Points(dustGeo, dustMat);
+dust.frustumCulled = false; dust.renderOrder = 6; world.add(dust);
+// Редкие золотые искры в пространстве вокруг макета — атмосфера
+{
+  const n = 90, p = new Float32Array(n*3);
+  for (let i = 0; i < n; i++){
+    const a = Math.random()*Math.PI*2, r = 13 + Math.random()*9;
+    p.set([Math.cos(a)*r, -2 + Math.random()*14, Math.sin(a)*r], i*3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  var sparkles = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.06, map: softTex, color: 0xd8ab55,
+    transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  sparkles.frustumCulled = false; scene.add(sparkles);
+}
+
+/* ---------------- Постобработка: MSAA + мягкий bloom ---------------- */
+const bufSize = renderer.getDrawingBufferSize(new THREE.Vector2());
+const canMSAA = renderer.capabilities.isWebGL2 && renderer.extensions.has('EXT_color_buffer_float');
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(bufSize.x, bufSize.y, {
+  type: THREE.HalfFloatType, samples: canMSAA ? 4 : 0 }));
+composer.setPixelRatio(DPR());
+composer.setSize(innerWidth, innerHeight);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.32, 0.55, 0.85);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// Тени статичны (мебель не двигается) — запекаем один раз, а не каждый кадр
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
+
+/* ================================================================
+   ЗВУК: синтезируется WebAudio (без файлов). Щелчок выключателя,
+   трели птичек при включении, тихий отклик при наведении.
+   ================================================================ */
+let audioCtx = null, master = null, noiseBuf = null, lastHoverSnd = 0;
+function ensureAudio(){
+  if (!state.sound) return null;
+  if (!audioCtx){
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    audioCtx = new AC();
+    master = audioCtx.createGain(); master.gain.value = 0.5; master.connect(audioCtx.destination);
+    noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate*0.1, audioCtx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random()*2 - 1;
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+function playClick(){
+  const ctx = ensureAudio(); if (!ctx) return;
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(); o.type = 'square';
+  o.frequency.setValueAtTime(1400, t); o.frequency.exponentialRampToValueAtTime(220, t + 0.045);
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1600;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(0.22, t + 0.004);
+  g.gain.exponentialRampToValueAtTime(0.0008, t + 0.07);
+  o.connect(f); f.connect(g); g.connect(master); o.start(t); o.stop(t + 0.09);
+  const n = ctx.createBufferSource(); n.buffer = noiseBuf;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2500;
+  const ng = ctx.createGain(); ng.gain.setValueAtTime(0.12, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+  n.connect(hp); hp.connect(ng); ng.connect(master); n.start(t); n.stop(t + 0.05);
+}
+function playChirp(delay, base){
+  const ctx = ensureAudio(); if (!ctx) return;
+  const t = ctx.currentTime + delay;
+  const o = ctx.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(base, t);
+  o.frequency.exponentialRampToValueAtTime(base*1.35, t + 0.05);
+  o.frequency.exponentialRampToValueAtTime(base*0.85, t + 0.13);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0008, t); g.gain.exponentialRampToValueAtTime(0.13, t + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0008, t + 0.17);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.2);
+}
+function playPad(){
+  const ctx = ensureAudio(); if (!ctx) return;
+  const t = ctx.currentTime;
+  [523.25, 659.25].forEach(fr => {
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = fr;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0008, t); g.gain.exponentialRampToValueAtTime(0.045, t + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + 0.6);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.65);
+  });
+}
+function playHoverSnd(){
+  const now = performance.now();
+  if (now - lastHoverSnd < 250) return;
+  lastHoverSnd = now;
+  const ctx = ensureAudio(); if (!ctx) return;
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 3200;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0008, t); g.gain.exponentialRampToValueAtTime(0.025, t + 0.006);
+  g.gain.exponentialRampToValueAtTime(0.0008, t + 0.03);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.04);
+}
+
+/* ================================================================
+   СОСТОЯНИЕ → СЦЕНА. Все инструменты пульта применяются вживую.
+   ================================================================ */
+const C_SUN_DAY = new THREE.Color(0xfff0d0), C_SUN_SET = new THREE.Color(0xff8a4a);
+const C_FOG_DAY = new THREE.Color(0x241a12), C_FOG_NIGHT = new THREE.Color(0x1a1210);
+const C_BLD_DAY = new THREE.Color(0xd8b58c), C_BLD_NIGHT = new THREE.Color(0x4e3526);
+const C_TER_DAY = new THREE.Color(0x8a6b4a), C_TER_NIGHT = new THREE.Color(0x33241a);
+const C_LAMP_WARM = new THREE.Color(0xffc487), C_LAMP_NEUTRAL = new THREE.Color(0xfff3e2);
+const lampColor = new THREE.Color();
+let lampLevel = 1, hoverBoost = 0.12, eveningWarned = false;
+const toastEl = $('toast'); let toastTimer = 0;
+function toast(msg){
+  toastEl.textContent = msg; toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+}
+function applyWarmth(){
+  lampColor.copy(C_LAMP_WARM).lerp(C_LAMP_NEUTRAL, state.warmth);
+  spot.color.copy(lampColor); fill.color.copy(lampColor); nightPoint.color.copy(lampColor);
+  matBulb.emissive.copy(lampColor); matShade.emissive.copy(lampColor); coneMat.color.copy(lampColor);
+  lampGlows.forEach(s => s.material.color.copy(lampColor));
+  nightGlows.forEach(s => s.material.color.copy(lampColor));
+  $('outWarmth').textContent = state.warmth < 0.35 ? 'Тёплый' : state.warmth < 0.7 ? 'Медовый' : 'Нейтральный';
+}
+function applyTime(){
+  const t = state.timeOfDay;
+  sun.intensity = 3.8*Math.pow(1 - t, 1.35) + 0.03;
+  sun.color.copy(C_SUN_DAY).lerp(C_SUN_SET, t);
+  hemi.intensity = 0.55 - 0.38*t;
+  amb.intensity = 0.14 - 0.09*t;
+  drawSky(t);
+  sunDisc.position.y = 1.62 - 0.85*t;
+  sunGlow.position.y = sunDisc.position.y;
+  sunDiscMat.color.copy(C_SUN_DAY).lerp(C_SUN_SET, t);
+  sunGlow.material.opacity = 0.85 - 0.4*t;
+  buildingsMat.color.copy(C_BLD_DAY).lerp(C_BLD_NIGHT, t);
+  windowsMat.opacity = 0.9*Math.max(0, (t - 0.35)/0.65);
+  terraceMat.color.copy(C_TER_DAY).lerp(C_TER_NIGHT, t);
+  cloudMat.opacity = 0.8 - 0.55*t;
+  scene.fog.color.copy(C_FOG_DAY).lerp(C_FOG_NIGHT, t);
+  scene.background.copy(scene.fog.color);
+  updateBackdrop(t);
+  haloMat.opacity = 0.32 + 0.18*t;
+  matGlass.opacity = 0.09 + 0.05*t;
+  rayMats.forEach(m => m.opacity = state.rays ? 0.12*Math.pow(1 - t, 1.2) : 0);
+  rayMeshes.forEach(m => m.visible = state.rays && t < 0.98);
+  $('outTime').textContent = t < 0.25 ? 'День' : t < 0.6 ? 'Золотой час' : 'Вечер';
+}
+function applyRays(){
+  rayMats.forEach(m => m.opacity = state.rays ? 0.12*Math.pow(1 - state.timeOfDay, 1.2) : 0);
+  rayMeshes.forEach(m => m.visible = state.rays && state.timeOfDay < 0.98);
+  cone.visible = state.rays;
+}
+function applyAccent(v){
+  state.accent = v; matAccent.color.set(v);
+  $('cAccent').value = v;
+  document.querySelectorAll('.swatch').forEach(s => s.classList.toggle('active', s.dataset.c === v));
+}
+function applyQuality(){
+  const high = state.quality === 'high';
+  renderer.setPixelRatio(DPR());
+  composer.setPixelRatio(DPR());
+  composer.setSize(innerWidth, innerHeight);
+  [sun, spot].forEach(l => {
+    if (l.shadow.map){ l.shadow.map.dispose(); l.shadow.map = null; }
+  });
+  sun.shadow.mapSize.set(high ? 2048 : 1024, high ? 2048 : 1024);
+  spot.shadow.mapSize.set(high ? 1024 : 512, high ? 1024 : 512);
+  renderer.shadowMap.needsUpdate = true;
+  bloom.enabled = high;
+  mirror.visible = high;
+  mirrorFallback.visible = !high;
+}
+let firstOn = true, firstOff = true;
+function setLamp(on, silent){
+  state.lampOn = on;
+  $('swLamp').checked = on;
+  $('statusPill').classList.toggle('off', !on);
+  $('statusText').textContent = on ? 'Люстра горит' : 'Люстра погашена';
+  birds.forEach(b => b.userData.flutter = on ? 1 : 0.45);
+  if (!silent){
+    if (on){
+      playClick(); playPad();
+      [0.08, 0.24, 0.44].forEach((d, i) => playChirp(d, 2400 + i*300 + Math.random()*250));
+      if (firstOn){ toast('Люстра зажглась — птички проснулись ✨'); firstOn = false; }
+    } else {
+      playClick(); playChirp(0.12, 1700);
+      if (firstOff){ toast('Свет выключен — птички спят 🌙'); firstOff = false; }
+    }
+  }
+}
+function setAuto(v){ state.auto = v; $('swAuto').checked = v; }
+
+/* ---------------- Пульт: обработчики ---------------- */
+$('swLamp').addEventListener('change', e => setLamp(e.target.checked));
+$('rBrightness').addEventListener('input', e => {
+  state.brightness = +e.target.value;
+  $('outBrightness').textContent = '×' + state.brightness.toFixed(2);
+});
+$('rWarmth').addEventListener('input', e => { state.warmth = +e.target.value; applyWarmth(); });
+$('rTime').addEventListener('input', e => {
+  state.timeOfDay = +e.target.value; applyTime();
+  if (state.timeOfDay > 0.7 && !state.lampOn && !eveningWarned){
+    eveningWarned = true; toast('Вечереет… кликните по люстре с птичками 🐦');
+  }
+});
+$('swDust').addEventListener('change', e => { state.dust = e.target.checked; dust.visible = state.dust; });
+$('swRays').addEventListener('change', e => { state.rays = e.target.checked; applyRays(); });
+$('swAuto').addEventListener('change', e => setAuto(e.target.checked));
+$('selQuality').addEventListener('change', e => { state.quality = e.target.value; applyQuality(); });
+$('cAccent').addEventListener('input', e => applyAccent(e.target.value));
+document.querySelectorAll('.swatch').forEach(s => s.addEventListener('click', () => { applyAccent(s.dataset.c); playHoverSnd(); }));
+$('btnReset').addEventListener('click', () => flyTo(defaultView(), VIEW_TARGET, 1.4));
+$('btnRandom').addEventListener('click', () => {
+  const palette = ['#c9962e','#b3572f','#7d8a5c','#7a4a2e','#c96a6a','#e8dcc4'];
+  applyAccent(palette[Math.floor(Math.random()*palette.length)]);
+  state.timeOfDay = Math.random()*0.75; $('rTime').value = state.timeOfDay;
+  state.brightness = 0.8 + Math.random()*0.5; $('rBrightness').value = state.brightness;
+  $('outBrightness').textContent = '×' + state.brightness.toFixed(2);
+  state.warmth = Math.random(); $('rWarmth').value = state.warmth;
+  applyTime(); applyWarmth(); playPad();
+  toast('Уют обновлён ✨');
+});
+$('btnShot').addEventListener('click', () => {
+  composer.render();
+  const a = document.createElement('a');
+  a.download = 'golden-hour-room.png';
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+  toast('Скриншот сохранён 📸');
+});
+$('btnSound').addEventListener('click', () => {
+  state.sound = !state.sound;
+  $('soundIcon').textContent = state.sound ? '🔊' : '🔇';
+  $('btnSound').setAttribute('aria-pressed', state.sound);
+  $('btnSound').title = state.sound ? 'Выключить звук' : 'Включить звук';
+  if (state.sound){ ensureAudio(); playClick(); }
+  if (master) master.gain.setTargetAtTime(state.sound ? 0.5 : 0, audioCtx.currentTime, 0.05);
+});
+
+/* ---------------- Полёт камеры (интро и сброс) ---------------- */
+let flight = null;
+function flyTo(pos, tgt, dur){
+  flight = { t: 0, dur, p0: camera.position.clone(), p1: pos.clone(), t0: controls.target.clone(), t1: tgt.clone() };
+}
+if (!reduced) flyTo(defaultView(), VIEW_TARGET, 2.3);
+else { camera.position.copy(defaultView()); controls.target.copy(VIEW_TARGET); }
+controls.addEventListener('start', () => {
+  flight = null;
+  if (state.auto) setAuto(false);
+  dragging = true; canvas.style.cursor = 'grabbing'; hideTooltip();
+});
+controls.addEventListener('end', () => { dragging = false; canvas.style.cursor = 'grab'; });
+
+/* ================================================================
+   RAYCASTER: клик по люстре с птичками (и по ночнику) переключает
+   свет. Наведение подсвечивает кольцо и показывает подсказку.
+   ================================================================ */
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const lampTargets = [chandG, nightLampG];
+const tooltip = $('tooltip');
+let dragging = false, hovered = false;
+let pDown = null, pointers = 0, moved = false;
+function pickLamp(cx, cy){
+  ndc.set((cx/innerWidth)*2 - 1, -(cy/innerHeight)*2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  return raycaster.intersectObjects(lampTargets, true).length > 0;
+}
+function hideTooltip(){ tooltip.style.display = 'none'; }
+canvas.addEventListener('pointerdown', e => {
+  pointers++;
+  if (pointers === 1){ pDown = { x: e.clientX, y: e.clientY, t: performance.now() }; moved = false; }
+  else moved = true;
+});
+canvas.addEventListener('pointermove', e => {
+  if (pDown && Math.hypot(e.clientX - pDown.x, e.clientY - pDown.y) > 8) moved = true;
+  if (e.pointerType === 'mouse' && !dragging){
+    const hit = pickLamp(e.clientX, e.clientY);
+    if (hit && !hovered) playHoverSnd();
+    hovered = hit;
+    canvas.style.cursor = hit ? 'pointer' : 'grab';
+    if (hit){
+      tooltip.textContent = state.lampOn ? '🐦 Клик — выключить свет' : '🐦 Клик — включить свет';
+      tooltip.style.display = 'block';
+      tooltip.style.left = Math.min(innerWidth - 210, e.clientX + 14) + 'px';
+      tooltip.style.top = Math.max(8, e.clientY - 34) + 'px';
+    } else hideTooltip();
+  }
+});
+canvas.addEventListener('pointerup', e => {
+  pointers = Math.max(0, pointers - 1);
+  if (pDown && !moved && performance.now() - pDown.t < 450 && pointers === 0){
+    if (pickLamp(e.clientX, e.clientY)) setLamp(!state.lampOn);
+  }
+  pDown = null;
+});
+canvas.addEventListener('pointercancel', () => { pointers = 0; pDown = null; });
+canvas.addEventListener('pointerleave', () => { hovered = false; hideTooltip(); });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('keydown', e => {
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (e.code === 'KeyL') setLamp(!state.lampOn);
+  else if (e.code === 'KeyR') flyTo(defaultView(), VIEW_TARGET, 1.4);
+  else if (e.code === 'KeyA') setAuto(!state.auto);
+});
+
+/* ---------------- Подсказка: на сенсорных экранах свои жесты ---------------- */
+if ('ontouchstart' in window){
+  $('hintRows').innerHTML =
+    '<div class="row"><kbd>Палец</kbd><span>Вращение камеры</span></div>' +
+    '<div class="row"><kbd>Щипок</kbd><span>Приближение / отдаление</span></div>' +
+    '<div class="row"><kbd>Два пальца</kbd><span>Панорама</span></div>' +
+    '<div class="row"><kbd>Тап по люстре 🐦</kbd><span><b>Вкл / выкл свет</b></span></div>';
+}
+
+/* ---------------- Ресайз и потеря контекста ---------------- */
+function onResize(){
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+}
+window.addEventListener('resize', onResize);
+if (window.visualViewport) visualViewport.addEventListener('resize', onResize);
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  const l = $('loader');
+  l.classList.remove('done'); l.classList.add('error');
+  $('loaderText').textContent = 'Графический контекст потерян';
+  $('loaderSub').textContent = 'Обновите страницу, чтобы вернуть комнату.';
+});
+
+/* ---------------- Стартовая синхронизация состояния ---------------- */
+applyWarmth(); applyTime(); applyRays(); applyAccent(state.accent); applyQuality();
+setLamp(true, true);
+setAuto(state.auto);
+$('outBrightness').textContent = '×1.00';
+dust.visible = state.dust;
+
+/* ================================================================
+   ЕДИНЫЙ ЦИКЛ АНИМАЦИИ: демпфированные контролы, дрейф камеры,
+   птички, шторы, пылинки, пар, свеча, плавное затухание света.
+   ================================================================ */
+const clock = new THREE.Clock();
+const tMin = new THREE.Vector3(-3.2, 0.2, -2.6), tMax = new THREE.Vector3(3.2, 2.8, 2.8);
+let frame = 0, ready = false;
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  // Полёт камеры (интро / сброс) с мягким easing
+  if (flight){
+    flight.t += dt;
+    const k = 1 - Math.pow(1 - Math.min(1, flight.t/flight.dur), 3);
+    camera.position.lerpVectors(flight.p0, flight.p1, k);
+    controls.target.lerpVectors(flight.t0, flight.t1, k);
+    if (flight.t >= flight.dur) flight = null;
+  }
+  controls.autoRotate = state.auto && !flight;
+  controls.update();
+  controls.target.clamp(tMin, tMax);
+
+  // Плавное включение/затухание света люстры и ночника
+  lampLevel += ((state.lampOn ? 1 : 0) - lampLevel)*(1 - Math.exp(-dt*7));
+  const b = state.brightness, eve = 0.55 + 0.65*state.timeOfDay;
+  spot.intensity = 78*b*eve*lampLevel;
+  fill.intensity = 26*b*eve*lampLevel;
+  nightPoint.intensity = 7*b*lampLevel;
+  matBulb.emissiveIntensity = 0.06 + 3.1*b*lampLevel;
+  matShade.emissiveIntensity = 0.05 + 0.85*lampLevel;
+  matLED.emissiveIntensity = 0.15 + 1.6*lampLevel;
+  underGlowMat.opacity = 0.16*lampLevel*Math.min(1.3, b);
+  lampGlows.forEach(s => s.material.opacity = 0.55*lampLevel*Math.min(1.2, b));
+  nightGlows.forEach(s => s.material.opacity = 0.5*lampLevel);
+  coneMat.opacity = 0.10*b*(0.35 + 0.65*state.timeOfDay)*lampLevel;
+
+  // Подсветка кольца люстры при наведении
+  hoverBoost += ((hovered ? 0.55 : 0.12) - hoverBoost)*(1 - Math.exp(-dt*10));
+  ringMat.emissiveIntensity = hoverBoost;
+
+  // Птички: покачивание, наклон головы, взмах крыльями при щелчке
+  birds.forEach(bd => {
+    const u = bd.userData;
+    u.flutter = Math.max(0, u.flutter - dt*1.15);
+    bd.position.y = u.baseY + Math.sin(t*2.1 + u.phase)*0.005 + u.flutter*Math.abs(Math.sin(t*30))*0.012;
+    u.head.rotation.z = Math.sin(t*0.7 + u.phase)*0.1;
+    const flap = u.flutter*Math.sin(t*34)*0.7;
+    u.wingL.rotation.z = 0.35 + flap;
+    u.wingR.rotation.z = -0.35 - flap;
+  });
+
+  // Шторы тихо колышутся (низ свободен, верх закреплён на карнизе)
+  curtains.forEach(c => {
+    const pos = c.geo.attributes.position;
+    for (let i = 0; i < pos.count; i++){
+      const x = c.base[i*3], y = c.base[i*3+1], pleat = c.base[i*3+2];
+      const k = (1.41 - y)/2.82;
+      pos.setZ(i, pleat + Math.sin(t*1.3 + x*4 + c.cx)*0.05*k);
+    }
+    pos.needsUpdate = true;
+    c.geo.computeVertexNormals();
+  });
+
+  // Пылинки дрейфуют вверх и вбок в лучах
+  if (state.dust){
+    const p = dustGeo.attributes.position;
+    for (let i = 0; i < DUST_N; i++){
+      const s = dustSeed[i];
+      p.setXYZ(i,
+        s.bx + Math.sin(t*0.25 + s.ph)*s.am,
+        0.1 + ((s.by + t*0.06*s.sp) % 2.6),
+        s.bz + Math.cos(t*0.2 + s.ph*1.3)*s.am);
+    }
+    p.needsUpdate = true;
+    dustMat.opacity = 0.5*(0.35 + 0.65*Math.max(1 - state.timeOfDay, lampLevel*0.8));
+  }
+
+  // Пар над кружкой, свеча, облака, искры, экран ноутбука
+  steam.forEach((s, i) => {
+    const k = ((t*0.15 + i*0.5) % 1);
+    s.position.y = 0.9 + k*0.32;
+    s.position.x = 2.1 + Math.sin(t*2 + i*3)*0.015;
+    s.material.opacity = (1 - k)*0.22;
+    const sc = 0.05 + k*0.08; s.scale.set(sc, sc, 1);
+  });
+  flame.scale.y = 1.6 + Math.sin(t*13)*0.22 + Math.sin(t*29)*0.1;
+  candleGlow.material.opacity = 0.35 + Math.sin(t*17)*0.08;
+  clouds.forEach(c => { c.position.x += dt*c.userData.speed; if (c.position.x > 6) c.position.x = -5; });
+  sparkles.rotation.y += dt*0.005;
+  matScreen.emissiveIntensity = 1.1 + Math.sin(t*2.3)*0.06;
+  sunGlow.scale.setScalar(4.2 + Math.sin(t*0.8)*0.15);
+
+  // Первые кадры — запекаем статичные тени обоих источников
+  if (frame < 2) renderer.shadowMap.needsUpdate = true;
+  composer.render();
+  frame++;
+
+  if (!ready){
+    ready = true;
+    window.__roomReady = true;
+    $('loader').classList.add('done');
+    document.body.classList.add('ready');
+    setTimeout(() => toast('Кликните по люстре с птичками, чтобы переключить свет ✨'), 1400);
+  }
+}
+animate();
+
+} // init
+</script>
+</body>
+</html>
+```
